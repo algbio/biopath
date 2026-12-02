@@ -1,0 +1,60 @@
+name: Release
+
+# Pushing a tag `v*` (e.g. v0.4.0) builds the Linux binary, checks it, and publishes a GitHub
+# release with the binary and the tag's section of CHANGELOG.md. Running the workflow by hand
+# (Actions → Release → Run workflow) builds and checks the binary without publishing anything; the
+# package is then a downloadable artifact of the run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Linux x86_64
+    runs-on: ubuntu-latest
+    # An old-glibc base (2.28), so the binary also runs on older systems such as RHEL/Rocky 8.
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (the version pinned in rust-toolchain.toml)
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain "$toolchain"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Check and package
+        run: scripts/package-release.sh target/release/biopath dist ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biopath-linux-x86_64
+          path: dist/
+
+  publish:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: biopath-linux-x86_64
+          path: dist
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/*.tar.gz dist/*.sha256 \
+            --repo "${{ github.repository }}" \
+            --title "biopath ${{ github.ref_name }}" \
+            --notes-file dist/notes.md
