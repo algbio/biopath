@@ -161,20 +161,21 @@ keeps whole nodes). It lets vg's own distance index be built on the same reduced
 
 ## Query and result files
 
-Query files are tab-separated, one query per line: a source position, then one or more target
-positions. Blank lines and lines starting with `#` are skipped.
+Query files are tab-separated, one query per line: a source position and a target position, six
+columns. Blank lines and lines starting with `#` are skipped.
 
 ```text
-src_node  src_orient  src_offset   tgt_node  tgt_orient  tgt_offset  [ tgt_node  tgt_orient  tgt_offset ... ]
+src_node  src_orient  src_offset   tgt_node  tgt_orient  tgt_offset
 ```
 
-A malformed line, an unknown node or an offset beyond the node's end is an error naming the line.
+A line with any other number of columns, an unknown node or an offset beyond the node's end is an
+error naming the line.
 
-Result files repeat every position as `node offset orientation` (offset before orientation) and
-append the distance after each target, an integer or `None`:
+Result files repeat the six columns of each query, in the same order, and add the distance, an
+integer or `None`:
 
 ```text
-src_node  src_offset  src_orient   tgt_node  tgt_offset  tgt_orient  distance  [ ... ]
+src_node  src_orient  src_offset   tgt_node  tgt_orient  tgt_offset  distance
 ```
 
 ## Timing output

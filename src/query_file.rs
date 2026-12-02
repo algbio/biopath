@@ -1,5 +1,12 @@
-//! Query files (`--query-in`) and result files (`--query-out`): positions as `node orientation
-//! offset`, tab-separated.
+//! Query files (`--query-in`) and result files (`--query-out`), tab-separated, one query per line:
+//!
+//! ```text
+//! query:   src_node  src_orientation  src_offset  tgt_node  tgt_orientation  tgt_offset
+//! result:  src_node  src_orientation  src_offset  tgt_node  tgt_orientation  tgt_offset  distance
+//! ```
+//!
+//! Both files write a position the same way, `node orientation offset` ([`write_location`]); the
+//! distance is in bp, or `None` when no walk exists.
 
 use std::{
     borrow::Cow,
@@ -15,18 +22,19 @@ use spqr_shortest_path_index::{
     path::OptionalGfaPathLength,
 };
 
+/// One query: a source and a target position, and the distance once it is answered.
 pub struct Query<IndexType> {
     source: GfaLocation<IndexType>,
-    targets: Vec<GfaLocation<IndexType>>,
-    distances: Vec<OptionalGfaPathLength<IndexType>>,
+    target: GfaLocation<IndexType>,
+    distance: OptionalGfaPathLength<IndexType>,
 }
 
-impl<IndexType> Query<IndexType> {
-    pub fn new(source: GfaLocation<IndexType>, targets: Vec<GfaLocation<IndexType>>) -> Self {
+impl<IndexType: GraphIndexInteger> Query<IndexType> {
+    pub fn new(source: GfaLocation<IndexType>, target: GfaLocation<IndexType>) -> Self {
         Self {
             source,
-            targets,
-            distances: Vec::new(),
+            target,
+            distance: OptionalGfaPathLength::new_none(),
         }
     }
 
@@ -34,24 +42,23 @@ impl<IndexType> Query<IndexType> {
         &self.source
     }
 
-    pub fn targets(&self) -> &[GfaLocation<IndexType>] {
-        &self.targets
+    pub fn target(&self) -> &GfaLocation<IndexType> {
+        &self.target
     }
 
-    pub fn distances(&self) -> &[OptionalGfaPathLength<IndexType>] {
-        &self.distances
+    pub fn distance(&self) -> OptionalGfaPathLength<IndexType> {
+        self.distance
     }
 
-    pub fn set_distances(&mut self, distances: Vec<OptionalGfaPathLength<IndexType>>) {
-        self.distances = distances;
+    pub fn set_distance(&mut self, distance: OptionalGfaPathLength<IndexType>) {
+        self.distance = distance;
     }
 }
 
-/// Read a query file: per line a source position and one or more target positions, each three
-/// tab-separated columns `node orientation offset` (see USAGE.md). Blank lines and lines starting
-/// with `#` are skipped. `node_by_name` resolves a node name to its node and its length in bp (for
-/// a shrunk index, the ORIGINAL node and length); an offset must lie in `0..=len`. Every error names
-/// its line.
+/// Read a query file: per line a source and a target position, each three tab-separated columns
+/// `node orientation offset` (see USAGE.md). Blank lines and lines starting with `#` are skipped.
+/// `node_by_name` resolves a node name to its node and its length in bp (for a shrunk index, the
+/// ORIGINAL node and length); an offset must lie in `0..=len`. Every error names its line.
 pub fn read_query_file<IndexType: GraphIndexInteger>(
     mut reader: impl BufRead,
     file_name: impl AsRef<Path>,
@@ -90,24 +97,39 @@ fn parse_query_line<IndexType: GraphIndexInteger>(
     node_by_name: impl Fn(&str) -> Option<(NodeIndex<IndexType>, u64)>,
 ) -> anyhow::Result<Query<IndexType>> {
     let columns = line.split('\t').collect_vec();
-    if columns.len() < 6 || !columns.len().is_multiple_of(3) {
+    let [
+        source_node,
+        source_orientation,
+        source_offset,
+        target_node,
+        target_orientation,
+        target_offset,
+    ] = columns[..]
+    else {
         let hint = if columns.iter().any(|column| column.contains(' ')) {
             " (the line seems space-separated; columns are separated by tabs)"
         } else {
             ""
         };
         bail!(
-            "expected a source and at least one target, three tab-separated columns each \
-             (node, orientation, offset), got {} columns{hint}",
+            "expected 6 tab-separated columns, a source and a target position (node, \
+             orientation, offset each), got {} columns{hint}",
             columns.len()
         );
-    }
-    let mut locations = columns
-        .chunks(3)
-        .map(|column| parse_location(column[0], column[1], column[2], &node_by_name));
-    let source = locations.next().expect("at least six columns")?;
-    let targets = locations.collect::<anyhow::Result<Vec<_>>>()?;
-    Ok(Query::new(source, targets))
+    };
+    let source = parse_location(
+        source_node,
+        source_orientation,
+        source_offset,
+        &node_by_name,
+    )?;
+    let target = parse_location(
+        target_node,
+        target_orientation,
+        target_offset,
+        &node_by_name,
+    )?;
+    Ok(Query::new(source, target))
 }
 
 /// One `node orientation offset` position.
@@ -148,42 +170,61 @@ fn parse_location<IndexType: GraphIndexInteger>(
     ))
 }
 
-pub fn write_query_file<'index, IndexType: GraphIndexInteger>(
+/// Write a query file: per query its source and target position.
+pub fn write_query_file<'name, IndexType: GraphIndexInteger>(
     mut writer: impl Write,
     queries: &[Query<IndexType>],
-    node_to_name_index: impl Fn(NodeIndex<IndexType>) -> Option<Cow<'index, str>>,
+    node_name: impl Fn(NodeIndex<IndexType>) -> Cow<'name, str>,
 ) -> anyhow::Result<()> {
     for query in queries {
-        write_location(&mut writer, &query.source, &node_to_name_index)
-            .with_context(|| "Error writing query source location".to_string())?;
-
-        for target in &query.targets {
-            write!(writer, "\t").with_context(|| "Error writing query".to_string())?;
-            write_location(&mut writer, target, &node_to_name_index)
-                .with_context(|| "Error writing query target location".to_string())?;
-        }
-
-        writeln!(writer).with_context(|| "Error writing query".to_string())?;
+        write_positions(&mut writer, query, &node_name)?;
+        writeln!(writer)?;
     }
-
     Ok(())
 }
 
-fn write_location<'index, IndexType: GraphIndexInteger>(
+/// Write a result file: per query its source and target position and its distance (`None` when
+/// unreachable).
+pub fn write_result_file<'name, IndexType: GraphIndexInteger>(
+    mut writer: impl Write,
+    queries: &[Query<IndexType>],
+    node_name: impl Fn(NodeIndex<IndexType>) -> Cow<'name, str>,
+) -> anyhow::Result<()> {
+    for query in queries {
+        write_positions(&mut writer, query, &node_name)?;
+        match query.distance().into_option() {
+            Some(distance) => writeln!(writer, "\t{distance}")?,
+            None => writeln!(writer, "\tNone")?,
+        }
+    }
+    Ok(())
+}
+
+/// The six position columns of a query, without the line end.
+fn write_positions<'name, IndexType: GraphIndexInteger>(
+    mut writer: impl Write,
+    query: &Query<IndexType>,
+    node_name: impl Fn(NodeIndex<IndexType>) -> Cow<'name, str>,
+) -> anyhow::Result<()> {
+    write_location(&mut writer, &query.source, &node_name)?;
+    write!(writer, "\t")?;
+    write_location(&mut writer, &query.target, &node_name)
+}
+
+/// One position as `node orientation offset`.
+fn write_location<'name, IndexType: GraphIndexInteger>(
     mut writer: impl Write,
     location: &GfaLocation<IndexType>,
-    node_to_name_index: impl Fn(NodeIndex<IndexType>) -> Option<Cow<'index, str>>,
+    node_name: impl Fn(NodeIndex<IndexType>) -> Cow<'name, str>,
 ) -> anyhow::Result<()> {
-    let node = location.node().into_bidirected();
-    let node_name = node_to_name_index(node)
-        .ok_or_else(|| anyhow!("Node index {node:?} not found in index"))?;
+    let name = node_name(location.node().into_bidirected());
     let orientation = if location.node().is_forward() {
         "+"
     } else {
         "-"
     };
-    let offset = location.offset();
-    write!(writer, "{}\t{}\t{}", node_name, orientation, offset).map_err(Into::into)
+    write!(writer, "{name}\t{orientation}\t{}", location.offset())?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -213,13 +254,39 @@ mod tests {
     #[test]
     fn reads_queries_and_skips_blank_and_comment_lines() {
         let queries =
-            read("# source, targets\n\na\t+\t0\tc\t-\t5\tb\t+\t0\r\n  \nc\t-\t2\ta\t+\t2\n")
-                .unwrap();
+            read("# source, target\n\na\t+\t0\tc\t-\t5\r\n  \nc\t-\t2\ta\t+\t2\n").unwrap();
         assert_eq!(queries.len(), 2);
-        assert_eq!(queries[0].targets().len(), 2);
-        let target = queries[0].targets()[0];
+        let target = queries[0].target();
         assert_eq!(target.node(), NodeIndex::from_usize(2).into_directed(false));
         assert_eq!(target.offset().into_usize(), 5);
+    }
+
+    #[test]
+    fn a_line_holds_exactly_one_target() {
+        let message = error("a\t+\t0\tc\t-\t5\tb\t+\t0\n");
+        assert!(
+            message.contains("expected 6") && message.contains("9 columns"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn query_and_result_files_write_positions_in_the_same_order() {
+        let mut queries = read("a\t+\t2\tc\t-\t5\nc\t-\t0\tb\t+\t0\n").unwrap();
+        queries[0].set_distance(Some(7usize).into());
+        let name =
+            |node: NodeIndex<u32>| Cow::Owned(["a", "b", "c"][node.into_usize()].to_string());
+
+        let mut query_file = Vec::new();
+        write_query_file(&mut query_file, &queries, name).unwrap();
+        assert_eq!(query_file, b"a\t+\t2\tc\t-\t5\nc\t-\t0\tb\t+\t0\n");
+
+        let mut result_file = Vec::new();
+        write_result_file(&mut result_file, &queries, name).unwrap();
+        assert_eq!(
+            result_file,
+            b"a\t+\t2\tc\t-\t5\t7\nc\t-\t0\tb\t+\t0\tNone\n"
+        );
     }
 
     #[test]

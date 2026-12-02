@@ -5,7 +5,6 @@ use std::{
     borrow::Cow,
     fmt::Write as _,
     fs::File,
-    io::Write,
     path::Path,
     time::{Duration, Instant},
 };
@@ -17,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     io_util::{write_human_readable_time_to_string, write_optionally_compressed_file},
-    query_file::Query,
+    query_file::{Query, write_result_file},
 };
 
 /// The times of the stages before the query loop (zero where a stage did not run).
@@ -185,44 +184,15 @@ pub(super) fn finish(
     Ok(())
 }
 
-/// Write the result TSV: per query, the source and then every target with its distance (`None`
-/// when unreachable), each location as `name offset orientation`.
+/// Write the result file (`--query-out`, see [`write_result_file`]).
 pub(super) fn write_query_results<'name, IndexType: GraphIndexInteger>(
     query_out: &Path,
     queries: &[Query<IndexType>],
     node_name: impl Fn(NodeIndex<IndexType>) -> Cow<'name, str>,
 ) -> anyhow::Result<()> {
     info!("Writing query results to file {query_out:?}");
-    let orientation = |forward: bool| if forward { "+" } else { "-" };
     write_optionally_compressed_file(query_out, |writer| {
-        for query in queries {
-            let source = query.source();
-            write!(
-                writer,
-                "{}\t{}\t{}",
-                node_name(source.node().into_bidirected()),
-                source.offset(),
-                orientation(source.node().is_forward()),
-            )?;
-
-            for (target, distance) in query.targets().iter().zip(query.distances()) {
-                write!(
-                    writer,
-                    "\t{}\t{}\t{}\t{}",
-                    node_name(target.node().into_bidirected()),
-                    target.offset(),
-                    orientation(target.node().is_forward()),
-                    distance
-                        .into_option()
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_else(|| "None".to_string()),
-                )?;
-            }
-
-            writeln!(writer)?;
-        }
-        Ok(())
+        write_result_file(writer, queries, node_name)
     })
     .with_context(|| format!("Failed to write query results to file: {query_out:?}"))
 }
@@ -272,11 +242,11 @@ pub(super) fn log_slow_query<IndexType: GraphIndexInteger>(
 ) {
     if elapsed.as_secs_f64() > 0.2 {
         info!(
-            "  [slow-query] q{} took {:.2?} ({} targets), src {:?}",
+            "  [slow-query] q{} took {:.2?}, src {:?}, tgt {:?}",
             query_index,
             elapsed,
-            query.targets().len(),
             query.source(),
+            query.target(),
         );
     }
 }

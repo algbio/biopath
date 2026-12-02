@@ -12,7 +12,7 @@ use indicatif::ProgressBar;
 use log::{info, warn};
 use spqr_shortest_path_index::{
     decomposition::build_spqr_decomposition, distance_index::DistanceIndex, graph_limits,
-    graph_view, image::Image, path::OptionalGfaPathLength,
+    graph_view, image::Image,
 };
 
 use super::{
@@ -263,8 +263,8 @@ fn finish_dp_run<IndexType: GraphIndexInteger + 'static>(
     )
 }
 
-/// Answer every query (setting its distances), timing each one: the timer covers the engine calls
-/// only, as vg_mindist times `minimum_distance` only.
+/// Answer every query (setting its distance), timing each one: the timer covers the engine call
+/// only, not reading or writing files, like timing a single call of vg's `minimum_distance`.
 fn answer_queries<IndexType: GraphIndexInteger + 'static>(
     engine: &DistanceIndex<IndexType>,
     queries: &mut [Query<IndexType>],
@@ -278,18 +278,13 @@ fn answer_queries<IndexType: GraphIndexInteger + 'static>(
     let mut dp_running_time = Duration::ZERO;
 
     for (query_index, query) in queries.iter_mut().enumerate() {
-        let mut distances: Vec<OptionalGfaPathLength<IndexType>> =
-            Vec::with_capacity(query.targets().len());
         let single_query_start_timestamp = Instant::now();
-        // The dp engine answers one source/target pair at a time.
-        for &target in query.targets() {
-            distances.push(engine.distance(*query.source(), target).into());
-        }
+        let distance = engine.distance(*query.source(), *query.target());
         let elapsed = single_query_start_timestamp.elapsed();
         single_query_execution_times.push(elapsed);
         dp_running_time += elapsed;
         report::log_slow_query(query_index, elapsed, query);
-        query.set_distances(distances);
+        query.set_distance(distance.into());
 
         progress_bar.inc(1);
         report::log_dp_progress(query_index + 1, total_queries, dp_running_time);

@@ -97,15 +97,13 @@ pub struct Cli {
     #[clap(long)]
     rnode_label_threshold: Option<usize>,
 
-    /// A tab-separated file containing the queries to run.
-    /// The columns are `source_node_id`, `source_orientation`, `source_offset`, `target_node_id`, `target_orientation`, `target_offset`.
-    /// The last three columns can be repeated to specify multiple target locations for the same source.
+    /// The queries: a tab-separated file, one query per line, with the six columns `src_node`,
+    /// `src_orientation`, `src_offset`, `tgt_node`, `tgt_orientation`, `tgt_offset`.
     #[clap(long)]
     query_in: PathBuf,
 
-    /// The output file for the query results: per query, the source and every target as
-    /// `node offset orientation` (offset before orientation), each target followed by its
-    /// distance in bp (`None` when unreachable). A `.gz` extension compresses it.
+    /// The output file for the results: the six columns of each query, followed by its distance
+    /// in bp (`None` when unreachable). A `.gz` extension compresses it.
     #[clap(long)]
     query_out: PathBuf,
 

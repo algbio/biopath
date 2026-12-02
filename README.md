@@ -27,9 +27,9 @@ biopath index --graph-gfa-in graph.gfa --index-out graph.bpi
 biopath query --index-in graph.bpi --query-in q.tsv --query-out out.tsv
 ```
 
-`q.tsv` has one query per line, tab-separated: a source position `node orientation offset`, then
-one or more target positions. `out.tsv` lists each position as `node offset orientation`, followed
-by its distance in bases (`None` if unreachable).
+`q.tsv` has one query per line, tab-separated: a source and a target position, each written as
+`node orientation offset`. `out.tsv` repeats each query's six columns and adds the distance in
+bases (`None` if unreachable).
 
 ### Example
 
@@ -42,10 +42,11 @@ GFA=tests/golden/graphs/cactus-BRCA2.gfa
 # 1. build the index
 $BIN index --graph-gfa-in $GFA --index-out brca2.bpi
 
-# 2. write three queries: a source position, then one or more targets
+# 2. write four queries: a source position, then a target position
 #    (each position is: node orientation offset; tr turns the spaces into tabs)
 tr -s ' ' '\t' > q.tsv <<'EOF'
-1 + 0     100 + 5    1000 + 0
+1 + 0     100 + 5
+1 + 0     1000 + 0
 500 - 3   1 - 0
 1 - 0     1 + 0
 EOF
@@ -56,12 +57,13 @@ cat out.tsv
 ```
 
 ```text
-1	0	+	100	5	+	7276	1000	0	+	74649
-500	3	-	1	0	-	39006
-1	0	-	1	0	+	None
+1	+	0	100	+	5	7276
+1	+	0	1000	+	0	74649
+500	-	3	1	-	0	39006
+1	-	0	1	+	0	None
 ```
 
-The first query has two targets, 7,276 and 74,649 bases away. The third is unreachable: no walk
+Each line is the query followed by its distance in bases. The last query is unreachable: no walk
 leads from node `1` read backwards to node `1` read forwards.
 
 `biopath <command> --help` lists all options. [USAGE.md](USAGE.md) is the full reference (input

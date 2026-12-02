@@ -14,3 +14,7 @@
 *.out
 *.queries
 graphs/*
+
+# outputs of the README example
+*.bpi
+/*.tsv

@@ -1,23 +1,17 @@
 //! Plain whole-graph Dijkstra: `--engine dijkstra` (the brute-force baseline) and the
 //! `--compare-whole-graph-dijkstra` cross-check of the dp answers.
 
-use std::{collections::HashMap, str::FromStr, time::Instant};
+use std::{str::FromStr, time::Instant};
 
 use bidirected_adjacency_array::{
-    graph::BidirectedAdjacencyArray,
     index::GraphIndexInteger,
     io::gfa1::{GfaEdgeData, GfaNodeData, PlainGfaEdgeData},
 };
 use indicatif::ProgressBar;
 use log::{info, warn};
 use spqr_shortest_path_index::{
-    dijkstra::{
-        GfaDijkstra,
-        gfa_path::GfaPath,
-        location_index::{multi::MultiGfaLocationIndex, single::SingleGfaLocationIndex},
-    },
+    dijkstra::{GfaDijkstra, location_index::single::SingleGfaLocationIndex},
     gfa_graph_extensions::LengthOnlyGfaNodeData,
-    location::GfaLocation,
     path::OptionalGfaPathLength,
 };
 use spqr_tree::graph::StaticGraph;
@@ -28,35 +22,16 @@ use super::{
 };
 use crate::query_file::Query;
 
-/// The shortest paths from the query's source to its targets (a single-target search for one target).
-fn shortest_paths<IndexType: GraphIndexInteger, NodeData: GfaNodeData, EdgeData: GfaEdgeData>(
+/// The whole-graph Dijkstra distance from the query's source to its target (`None` when no walk
+/// exists).
+fn shortest_distance<IndexType: GraphIndexInteger, NodeData: GfaNodeData, EdgeData: GfaEdgeData>(
     dijkstra: &mut GfaDijkstra<'_, IndexType, NodeData, EdgeData>,
-    graph: &BidirectedAdjacencyArray<IndexType, NodeData, EdgeData>,
     query: &Query<IndexType>,
-) -> HashMap<GfaLocation<IndexType>, GfaPath<IndexType>> {
-    if query.targets().len() == 1 {
-        dijkstra.shortest_paths(
-            *query.source(),
-            &SingleGfaLocationIndex::new_target(query.targets()[0]),
-        )
-    } else {
-        dijkstra.shortest_paths(
-            *query.source(),
-            &MultiGfaLocationIndex::new_targets(graph, query.targets().iter().copied()),
-        )
-    }
-}
-
-/// The length of the path to every target of the query (`None` where there is none).
-fn target_distances<IndexType: GraphIndexInteger>(
-    paths: &HashMap<GfaLocation<IndexType>, GfaPath<IndexType>>,
-    query: &Query<IndexType>,
-) -> Vec<OptionalGfaPathLength<IndexType>> {
-    query
-        .targets()
-        .iter()
-        .map(|&target| paths.get(&target).map(|path| path.length()).into())
-        .collect()
+) -> OptionalGfaPathLength<IndexType> {
+    let target = *query.target();
+    let paths =
+        dijkstra.shortest_paths(*query.source(), &SingleGfaLocationIndex::new_target(target));
+    paths.get(&target).map(|path| path.length()).into()
 }
 
 /// `--engine dijkstra`: answer every query with a whole-graph Dijkstra on the GFA.
@@ -86,7 +61,7 @@ where
     let mut dijkstra = GfaDijkstra::new(&graph);
     let dijkstra_initialisation_time = start_timestamp.elapsed();
 
-    let times = answer_queries(&mut dijkstra, &graph, &mut queries);
+    let times = answer_queries(&mut dijkstra, &mut queries);
     info!(
         "Finished executing {} queries in {:.2?} ({:.0}µs per query)",
         queries.len(),
@@ -129,10 +104,9 @@ fn read_gfa<IndexType: GraphIndexInteger>(cli: &Cli) -> anyhow::Result<DpGraph<I
     Ok(graph)
 }
 
-/// Answer every query (setting its distances); the timer covers the search only.
+/// Answer every query (setting its distance); the timer covers the search only.
 fn answer_queries<IndexType: GraphIndexInteger>(
     dijkstra: &mut GfaDijkstra<'_, IndexType, LengthOnlyGfaNodeData, PlainGfaEdgeData>,
-    graph: &DpGraph<IndexType>,
     queries: &mut [Query<IndexType>],
 ) -> QueryTimes {
     let start_timestamp = Instant::now();
@@ -143,9 +117,9 @@ fn answer_queries<IndexType: GraphIndexInteger>(
 
     for query in queries.iter_mut() {
         let single_query_start_timestamp = Instant::now();
-        let paths = shortest_paths(dijkstra, graph, query);
+        let distance = shortest_distance(dijkstra, query);
         single_query_execution_times.push(single_query_start_timestamp.elapsed());
-        query.set_distances(target_distances(&paths, query));
+        query.set_distance(distance);
         progress_bar.inc(1);
     }
 
@@ -157,7 +131,7 @@ fn answer_queries<IndexType: GraphIndexInteger>(
 }
 
 /// `--compare-whole-graph-dijkstra`: answer the dp-answered `queries` again with whole-graph
-/// Dijkstra, print every differing target to stderr, and log both engines' mean query times and
+/// Dijkstra, print every differing query to stderr, and log both engines' mean query times and
 /// whether all answers match. `dp_average_secs` is the dp engine's mean query time.
 pub(super) fn cross_check<IndexType: GraphIndexInteger>(
     graph: &DpGraph<IndexType>,
@@ -172,9 +146,17 @@ pub(super) fn cross_check<IndexType: GraphIndexInteger>(
 
     for (query_index, query) in queries.iter().enumerate() {
         let single_query_start_timestamp = Instant::now();
-        let oracle_distances = target_distances(&shortest_paths(&mut oracle, graph, query), query);
+        let oracle_distance = shortest_distance(&mut oracle, query);
         dijkstra_query_time += single_query_start_timestamp.elapsed();
-        mismatches += report_mismatches(query_index, query, &oracle_distances);
+        if query.distance() != oracle_distance {
+            eprintln!(
+                "[MISMATCH] q{query_index}: src={:?} tgt={:?} spqr={:?} oracle={oracle_distance:?}",
+                query.source(),
+                query.target(),
+                query.distance(),
+            );
+            mismatches += 1;
+        }
 
         // Whole-graph Dijkstra is the slow side (a full early-stop search per query); log
         // progress with both engines' running averages so it can be watched live.
@@ -214,26 +196,6 @@ pub(super) fn cross_check<IndexType: GraphIndexInteger>(
     if mismatches == 0 {
         info!("All query results match whole-graph Dijkstra ✓");
     } else {
-        warn!("{mismatches} target distances differ from whole-graph Dijkstra!");
+        warn!("{mismatches} query distances differ from whole-graph Dijkstra!");
     }
-}
-
-/// Print every target whose dp distance differs from Dijkstra's to stderr; the number of them.
-fn report_mismatches<IndexType: GraphIndexInteger>(
-    query_index: usize,
-    query: &Query<IndexType>,
-    oracle_distances: &[OptionalGfaPathLength<IndexType>],
-) -> usize {
-    let mut mismatches = 0;
-    for (i, (spqr, oracle)) in query.distances().iter().zip(oracle_distances).enumerate() {
-        if spqr != oracle {
-            eprintln!(
-                "[MISMATCH] q{query_index} tgt#{i}: src={:?} tgt={:?} spqr={spqr:?} oracle={oracle:?}",
-                query.source(),
-                query.targets()[i],
-            );
-            mismatches += 1;
-        }
-    }
-    mismatches
 }

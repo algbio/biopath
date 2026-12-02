@@ -108,7 +108,7 @@ fn run_with_word_size<IndexType: GraphIndexInteger>(cli: Cli) -> anyhow::Result<
             None => {
                 let source_location = generate_random_location(&graph, &mut rng)?;
                 let target_location = generate_random_location(&graph, &mut rng)?;
-                Query::new(source_location, vec![target_location])
+                Query::new(source_location, target_location)
             }
         };
         queries.push(query);
@@ -120,9 +120,7 @@ fn run_with_word_size<IndexType: GraphIndexInteger>(cli: Cli) -> anyhow::Result<
 
     info!("Writing queries to file {:?}", cli.query_out);
     write_optionally_compressed_file(&cli.query_out, |writer| {
-        write_query_file(writer, &queries, |node_index| {
-            Some(graph.node_name(node_index))
-        })
+        write_query_file(writer, &queries, |node_index| graph.node_name(node_index))
     })
     .with_context(|| format!("Failed to write query file: {:?}", cli.query_out))?;
 
@@ -209,7 +207,7 @@ fn generate_walk_query<IndexType: GraphIndexInteger, NodeData: GfaNodeData, Edge
 
     let source = GfaLocation::new(start, random_offset(graph, start, rng));
     let target = GfaLocation::new(end, random_offset(graph, end, rng));
-    Ok(Query::new(source, vec![target]))
+    Ok(Query::new(source, target))
 }
 
 /// A uniformly random offset within a directed node's sequence (0 for an empty sequence).
@@ -268,7 +266,7 @@ mod tests {
         for _ in 0..200 {
             let query = generate_walk_query(&graph, &mut rng, 4).expect("walk query");
             let source = query.source().node();
-            let target = query.targets()[0].node();
+            let target = query.target().node();
             assert!(
                 reachable(&graph, source, target),
                 "walk query source {source:?} -> target {target:?} must be reachable",
@@ -290,7 +288,7 @@ mod tests {
             assert!(reachable(
                 &graph,
                 query.source().node(),
-                query.targets()[0].node(),
+                query.target().node(),
             ));
         }
     }

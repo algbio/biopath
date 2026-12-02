@@ -10,6 +10,8 @@ earlier command-line tool with a different index.)
   prefaults all of it and answers distance queries from it without the graph.
 - Strict GFA 1 input: lengths from `LN:i:` tags for `*` sequences; overlapping links, duplicate
   segment names, `J` lines and GFA 2 are refused with the line number.
+- Query files hold one query per line, a source and a target position (`node orientation offset`
+  each); result files repeat those six columns in the same order and add the distance.
 - Word size 32 (default) or 64. A graph whose distances may not fit is refused before the build,
   with the word size to use. Query offsets beyond a node's end are refused when the query file is
   read.
