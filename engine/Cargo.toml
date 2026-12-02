@@ -7,7 +7,7 @@ authors = [
     "Sebastian Schmidt <sebastian.schmidt@helsinki.fi>",
 ]
 license = "MIT"
-repository = "https://github.com/AleksandrPolitov/biopath"
+repository = "https://github.com/algbio/biopath"
 readme = "README.md"
 # A workspace member of biopath, not published on its own (see the root Cargo.toml).
 publish = false

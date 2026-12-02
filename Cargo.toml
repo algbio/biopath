@@ -6,7 +6,7 @@ authors = [
     "Sebastian Schmidt <sebastian.schmidt@helsinki.fi>",
 ]
 license = "MIT"
-repository = "https://github.com/AleksandrPolitov/biopath"
+repository = "https://github.com/algbio/biopath"
 readme = "README.md"
 keywords = ["bioinformatics", "pangenome", "shortest-path", "spqr-tree", "gfa"]
 categories = ["science::bioinformatics", "command-line-utilities"]

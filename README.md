@@ -9,14 +9,14 @@ only.
 ## Install
 
 A prebuilt Linux x86_64 binary is on the
-[Releases](https://github.com/AleksandrPolitov/biopath/releases) page: unpack it and run
+[Releases](https://github.com/algbio/biopath/releases) page: unpack it and run
 `./biopath --help`.
 
 To build from source, you need Linux, [rustup](https://rustup.rs) and a C linker (`cc`). The
 pinned Rust version is downloaded on the first build.
 
 ```bash
-git clone https://github.com/AleksandrPolitov/biopath
+git clone https://github.com/algbio/biopath
 cd biopath
 cargo build --release          # → target/release/biopath
 ```
