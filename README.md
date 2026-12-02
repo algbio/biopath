@@ -82,8 +82,8 @@ with the distance index of vg 1.77 (all answers agree):
 | | biopath | vg 1.77 |
 |---|---|---|
 | query time, p50 / p99 | 1.0 / 6.3 µs | 6.8 / 34.1 µs |
-| index size, all 24 graphs | 2.7 GiB | 44.7 GiB |
-| peak build memory, chr1 | 6.2 GiB | 48.4 GiB |
+| index size, all 24 graphs | 2.9 GB | 48.0 GB |
+| peak build memory, chr1 | 6.7 GB | 52.0 GB |
 
 ## License
 

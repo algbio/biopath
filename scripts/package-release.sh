@@ -9,7 +9,8 @@
 # example correctly (with the whole-graph Dijkstra cross-check), then writes to OUT_DIR:
 #
 #   biopath-TAG-x86_64-linux.tar.gz          the binary, README, CHANGELOG and the licenses
-#   biopath-TAG-x86_64-linux.tar.gz.sha256   its checksum
+#   biopath-TAG-x86_64-linux                 the binary alone
+#   *.sha256                                 the checksum of each of the two
 #   notes.md                                 the release notes: TAG's section of CHANGELOG.md
 set -euo pipefail
 
@@ -52,7 +53,8 @@ install -m 644 "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$ROOT/LICENSE" "$dir/"
 install -m 644 "$ROOT/vendor/spqr-tree/LICENSE" "$dir/LICENSE-spqr-tree"
 chmod 755 "$dir"
 tar -czf "$OUT/$name.tar.gz" --owner=0 --group=0 --numeric-owner -C "$work" "$name"
-(cd "$OUT" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+install -m 755 "$BIN" "$OUT/$name"
+(cd "$OUT" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256" && sha256sum "$name" > "$name.sha256")
 
 # 4. The release notes.
 changes=$(awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' \
@@ -61,10 +63,5 @@ if [[ -z ${changes//[[:space:]]/} ]]; then
     echo "error: CHANGELOG.md has no section \"## $version\"" >&2
     exit 1
 fi
-cat > "$OUT/notes.md" <<EOF
-**Linux x86_64 binary:** download \`$name.tar.gz\`, unpack it and run \`./biopath --help\`.
-It needs glibc $glibc or newer (\`ldd --version\` shows yours). On other systems, build from
-source as the README describes.
-$changes
-EOF
-echo "wrote $OUT/$name.tar.gz, its .sha256 and notes.md"
+sed '/./,$!d' <<< "$changes" > "$OUT/notes.md"   # without the leading blank lines
+echo "wrote $OUT/$name.tar.gz, $OUT/$name, their .sha256 files and notes.md"

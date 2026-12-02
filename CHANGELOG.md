@@ -2,8 +2,7 @@
 
 ## 0.4.0
 
-The first public release of the SPQR-tree distance index. (biopath 0.1–0.3 on crates.io are an
-earlier command-line tool with a different index.)
+The first public release of the SPQR-tree distance index.
 
 - `biopath index` builds an exact shortest-path distance index of a GFA or GBZ graph and writes it
   as a memory-mappable `.bpi` file (format version 19); `biopath query --index-in` maps it,
